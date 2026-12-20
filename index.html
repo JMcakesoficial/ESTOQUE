@@ -26,7 +26,7 @@ nav button.on{color:var(--ac);font-weight:700;border-top:3px solid var(--ac)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 </style></head><body>
 <header><div class="logo">JMcakes</div><div class="sub">Controle de estoque · <span id="st">…</span></div></header>
-<main id="v"></main>
+<main id="main"></main>
 <nav><button data-t="est">📦 Estoque</button><button data-t="rec">🍰 Receitas</button><button data-t="pro">🏭 Produção</button><button data-t="mov">🧾 Movimentos</button></nav>
 <div id="m"></div>
 <script>
@@ -65,7 +65,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.
 
 function draw(){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
-  $('#v').innerHTML=tab==='est'?vEst():tab==='rec'?vRec():tab==='pro'?vPro():vMov();
+  $('#main').innerHTML=tab==='est'?vEst():tab==='rec'?vRec():tab==='pro'?vPro():vMov();
 }
 function vEst(){
   const tot=S.ing.reduce((a,i)=>a+i.qtd*i.custo,0);
