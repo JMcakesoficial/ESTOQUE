@@ -80,15 +80,26 @@ function vEst(){
   });
   return h;
 }
+let F='mes';
+function inF(t){const d=new Date(t),n=new Date();return F==='tudo'||(d.getMonth()===n.getMonth()&&d.getFullYear()===n.getFullYear())}
 function vMov(){
-  let h='<div class="card"><b>Histórico</b></div>';
-  if(!S.mov.length)h+='<p class="mut" style="text-align:center">Sem movimentos.</p>';
-  S.mov.slice().reverse().slice(0,150).forEach(m=>{
+  const ms=S.mov.filter(m=>inF(m.t));
+  let h=`<div class="card row"><b>Histórico</b><select style="width:auto;margin:0" onchange="F=this.value;draw()"><option value="mes" ${F==='mes'?'selected':''}>Este mês</option><option value="tudo" ${F==='tudo'?'selected':''}>Tudo</option></select></div>`;
+  if(!ms.length)h+='<p class="mut" style="text-align:center">Sem movimentos.</p>';
+  ms.slice().reverse().slice(0,150).forEach(m=>{
     const d=new Date(m.t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
     const q=fq({tipo:m.un},m.qtd);
     h+=`<div class="card"><div class="row"><b>${esc(m.ing)}</b><span class="${m.tipo==='entrada'?'pos':'neg'}">${m.tipo==='entrada'?'+':'−'}${q}</span></div>
     <div class="row mut"><span>${d} ${esc(m.obs)}</span><span>${R$(m.valor)}</span></div></div>`;
   });
+  const gasto=ms.filter(m=>m.tipo==='saida').reduce((a,m)=>a+m.valor,0);
+  const vendas=S.prod.filter(x=>inF(x.t)).reduce((a,x)=>a+(x.venda!=null?x.venda:((S.rec.find(r=>r.nome===x.rec)||{}).preco||0)*x.n),0);
+  const lucro=vendas-gasto;
+  h+=`<div class="card" style="border:2px solid var(--ac)"><b>Resumo ${F==='mes'?'do mês':'geral'}</b>
+  <div class="row" style="margin-top:8px"><span>Estoque gasto</span><b class="neg">${R$(gasto)}</b></div>
+  <div class="row"><span>Vendas</span><b>${R$(vendas)}</b></div>
+  <div class="row"><span>Lucro</span><b class="${lucro>=0?'pos':'neg'}">${R$(lucro)}</b></div>
+  <div class="mut" style="margin-top:6px">Estoque gasto = tudo que saiu do estoque. Vendas = bolos produzidos × preço de venda da receita.</div></div>`;
   return h;
 }
 function recCusto(r){return r.itens.reduce((a,it)=>{const i=ing(it.ing);return a+(i?i.custo*it.qtd:0)},0)}
@@ -200,7 +211,7 @@ function doProd(r,n){
   if(falta.length&&!confirm('Estoque insuficiente de: '+falta.join(', ')+'. Dar baixa mesmo assim?'))return false;
   let custo=0;
   r.itens.forEach(it=>{const i=ing(it.ing);if(!i)return;const s=Math.min(it.qtd*n,i.qtd);custo+=s*i.custo;i.qtd-=s;log(i,'saida',s,s*i.custo,'produção: '+r.nome+' ×'+N(n))});
-  S.prod.push({id:uid(),t:Date.now(),rec:r.nome,sabor:r.sabor||r.nome,forma:r.forma,n,custo});
+  S.prod.push({id:uid(),t:Date.now(),rec:r.nome,sabor:r.sabor||r.nome,forma:r.forma,n,custo,venda:(r.preco||0)*n});
   return true;
 }
 function produzir(id){const r=S.rec.find(x=>x.id===id);if(confirm('Dar baixa dos ingredientes de "'+r.nome+'" (1 bolo)?')&&doProd(r,1))save()}
