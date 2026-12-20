@@ -18,7 +18,7 @@ button.sm{padding:6px 10px;font-size:14px}
 input,select,textarea{font:inherit;width:100%;padding:9px;border:1px solid var(--ln);border-radius:10px;background:#fff;color:var(--ink);margin:3px 0 9px}
 label{font-size:13px;color:var(--mut)}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--ln);padding-bottom:env(safe-area-inset-bottom,0)}
-nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:14px 4px}
+nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:14px 2px;font-size:14px}
 nav button.on{color:var(--ac);font-weight:700;border-top:3px solid var(--ac)}
 #m{position:fixed;inset:0;background:#0006;display:none;align-items:flex-end;justify-content:center;z-index:9}
 #m>div{background:var(--bg);width:100%;max-width:520px;max-height:92%;overflow:auto;border-radius:18px 18px 0 0;padding:16px}
@@ -27,13 +27,13 @@ nav button.on{color:var(--ac);font-weight:700;border-top:3px solid var(--ac)}
 </style></head><body>
 <header><div class="logo">JMcakes</div><div class="sub">Controle de estoque · <span id="st">…</span></div></header>
 <main id="v"></main>
-<nav><button data-t="est">📦 Estoque</button><button data-t="rec">🍰 Receitas</button><button data-t="mov">🧾 Movimentos</button></nav>
+<nav><button data-t="est">📦 Estoque</button><button data-t="rec">🍰 Receitas</button><button data-t="pro">🏭 Produção</button><button data-t="mov">🧾 Movimentos</button></nav>
 <div id="m"></div>
 <script>
 // Cole aqui o endereço do seu Firebase Realtime Database (ex.: https://xxxx-default-rtdb.firebaseio.com). Vazio = salva só neste aparelho.
 const DB_URL="https://jmcakes-oficial-default-rtdb.firebaseio.com";
 const NODE="estoque_jmcakes";
-let S={ing:[],rec:[],mov:[]},tab='est';
+let S={ing:[],rec:[],mov:[],prod:[]},tab='est',P={sabor:'',rec:'',n:1};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const R$=v=>(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -47,14 +47,14 @@ const ing=id=>S.ing.find(x=>x.id===id);
 function setSt(t){$('#st').textContent=t}
 async function load(){
   try{const c=JSON.parse(localStorage.getItem(NODE)||'null');if(c)S=norm(c)}catch(e){}
-  if(DB_URL){try{setSt('sincronizando…');const r=await fetch(`${DB_URL}/${NODE}.json`);const d=await r.json();if(d)S=norm(d);setSt('na nuvem ☁️')}catch(e){setSt('offline')}}
+  if(DB_URL){try{setSt('sincronizando…');const r=await fetch(`${DB_URL}/${NODE}.json`);if(!r.ok)throw new Error(r.status);const d=await r.json();if(d&&!d.error)S=norm(d);else if(S.ing.length)await save();setSt('na nuvem ☁️')}catch(e){setSt('ERRO: sem permissão/offline — dados só neste aparelho')}}
   else setSt('neste aparelho');
   draw();
 }
-const norm=d=>({ing:arr(d.ing),rec:arr(d.rec).map(r=>({...r,itens:arr(r.itens)})),mov:arr(d.mov)});
+const norm=d=>({ing:arr(d.ing),rec:arr(d.rec).map(r=>({...r,itens:arr(r.itens)})),mov:arr(d.mov),prod:arr(d.prod)});
 async function save(){
   try{localStorage.setItem(NODE,JSON.stringify(S))}catch(e){}
-  if(DB_URL){try{await fetch(`${DB_URL}/${NODE}.json`,{method:'PUT',body:JSON.stringify(S)});setSt('na nuvem ☁️')}catch(e){setSt('erro ao salvar')}}
+  if(DB_URL){try{const r=await fetch(`${DB_URL}/${NODE}.json`,{method:'PUT',body:JSON.stringify(S)});if(!r.ok)throw new Error(r.status);setSt('na nuvem ☁️')}catch(e){setSt('ERRO ao salvar na nuvem (verifique as regras do Firebase)')}}
   draw();
 }
 function log(i,tipo,qtd,valor,obs){S.mov.push({id:uid(),t:Date.now(),ing:i.nome,un:i.tipo,tipo,qtd,valor,obs:obs||''})}
@@ -65,7 +65,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.
 
 function draw(){
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
-  $('#v').innerHTML=tab==='est'?vEst():tab==='rec'?vRec():vMov();
+  $('#v').innerHTML=tab==='est'?vEst():tab==='rec'?vRec():tab==='pro'?vPro():vMov();
 }
 function vEst(){
   const tot=S.ing.reduce((a,i)=>a+i.qtd*i.custo,0);
@@ -195,13 +195,50 @@ function sRec(id){
   close_();save();
 }
 function dRec(id){if(confirm('Excluir receita?')){S.rec=S.rec.filter(x=>x.id!==id);close_();save()}}
-function produzir(id){
-  const r=S.rec.find(x=>x.id===id);
-  const falta=r.itens.filter(it=>{const i=ing(it.ing);return i&&i.qtd<it.qtd}).map(it=>ing(it.ing).nome);
-  if(falta.length&&!confirm('Estoque insuficiente de: '+falta.join(', ')+'. Dar baixa mesmo assim?'))return;
-  if(!confirm('Dar baixa dos ingredientes de "'+r.nome+'"?'))return;
-  r.itens.forEach(it=>{const i=ing(it.ing);if(!i)return;const s=Math.min(it.qtd,i.qtd);i.qtd-=s;log(i,'saida',s,s*i.custo,'receita: '+r.nome)});
-  save();
+function doProd(r,n){
+  const falta=r.itens.filter(it=>{const i=ing(it.ing);return i&&i.qtd<it.qtd*n}).map(it=>ing(it.ing).nome);
+  if(falta.length&&!confirm('Estoque insuficiente de: '+falta.join(', ')+'. Dar baixa mesmo assim?'))return false;
+  let custo=0;
+  r.itens.forEach(it=>{const i=ing(it.ing);if(!i)return;const s=Math.min(it.qtd*n,i.qtd);custo+=s*i.custo;i.qtd-=s;log(i,'saida',s,s*i.custo,'produção: '+r.nome+' ×'+N(n))});
+  S.prod.push({id:uid(),t:Date.now(),rec:r.nome,sabor:r.sabor||r.nome,forma:r.forma,n,custo});
+  return true;
 }
+function produzir(id){const r=S.rec.find(x=>x.id===id);if(confirm('Dar baixa dos ingredientes de "'+r.nome+'" (1 bolo)?')&&doProd(r,1))save()}
+/* ---------- Produção ---------- */
+function vPro(){
+  const sab=[...new Set(S.rec.map(r=>r.sabor||r.nome))].sort();
+  const rs=S.rec.filter(r=>(r.sabor||r.nome)===P.sabor);
+  if(!rs.find(r=>r.id===P.rec))P.rec=rs[0]?rs[0].id:'';
+  let h=`<div class="card"><b>Nova produção</b><br><br>
+  <label>Sabor do bolo</label><select onchange="P.sabor=this.value;P.rec='';draw()"><option value="">Selecione…</option>${sab.map(s=>`<option ${s===P.sabor?'selected':''}>${esc(s)}</option>`).join('')}</select>`;
+  if(rs.length)h+=`<div class="two"><div><label>Forma</label><select onchange="P.rec=this.value;pvPro()">${rs.map(r=>`<option value="${r.id}" ${r.id===P.rec?'selected':''}>${esc(r.nome)} · ${r.forma}</option>`).join('')}</select></div>
+  <div><label>Quantos bolos</label><input inputmode="decimal" value="${P.n}" oninput="P.n=num(this.value);pvPro()"></div></div>
+  <div id="pp"></div><div class="btns"><button class="g" onclick="confirmPro()">Confirmar produção</button></div>`;
+  else h+=S.rec.length?'<p class="mut">Escolha um sabor para ver a receita.</p>':'<p class="mut">Cadastre receitas primeiro (aba Receitas).</p>';
+  h+='</div><div class="card"><b>Últimas produções</b></div>';
+  if(!S.prod.length)h+='<p class="mut" style="text-align:center">Nenhuma produção ainda.</p>';
+  S.prod.slice().reverse().slice(0,30).forEach(x=>{
+    const d=new Date(x.t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+    h+=`<div class="card"><div class="row"><b>${esc(x.sabor)} · ${x.forma}</b><span>×${N(x.n)}</span></div><div class="row mut"><span>${d}</span><span>Custo ${R$(x.custo)}</span></div></div>`;
+  });
+  setTimeout(pvPro,0);
+  return h;
+}
+function pvPro(){
+  const el=$('#pp');if(!el)return;
+  const r=S.rec.find(x=>x.id===P.rec),n=P.n;
+  if(!r||n<=0){el.innerHTML='';return}
+  if(!r.itens.length){el.innerHTML='<p class="mut">Esta receita não tem ingredientes.</p>';return}
+  let c=0,h='<div class="mut" style="margin-top:6px">Será descontado do estoque:</div>';
+  r.itens.forEach(it=>{const i=ing(it.ing);if(!i)return;const need=it.qtd*n,ok=i.qtd>=need;c+=need*i.custo;
+    h+=`<div class="row" style="margin:4px 0"><span>${esc(i.nome)}<br><span class="mut">precisa ${fq(i,need)} · tem ${fq(i,i.qtd)}</span></span><span class="${ok?'pos':'neg'}">${ok?'✔':'faltam '+fq(i,need-i.qtd)}</span></div>`});
+  el.innerHTML=h+`<div class="mut">Custo da produção: <b>${R$(c)}</b></div>`;
+}
+function confirmPro(){
+  const r=S.rec.find(x=>x.id===P.rec);
+  if(!r||P.n<=0)return alert('Escolha o sabor e a quantidade');
+  if(doProd(r,P.n)){P.n=1;save()}
+}
+
 load();
 </script></body></html>
