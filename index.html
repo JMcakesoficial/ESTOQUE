@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>JMcakes · Estoque</title>
+<style>
+:root{--bg:#faf3e3;--card:#fffaf0;--ink:#3b2a20;--mut:#8a7565;--ac:#b5603a;--ln:#ecdcc0;--ok:#4d7c4a;--bad:#b23b3b}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;padding:0 14px 90px}
+header{text-align:center;padding:18px 0 6px}
+.logo{font:700 28px Georgia,serif;color:var(--ac)}.sub{color:var(--mut);font-size:13px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px 14px;margin:10px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mut{color:var(--mut);font-size:13px}.big{font-size:22px;font-weight:700}
+button{font:inherit;border:0;border-radius:10px;padding:9px 13px;background:var(--ac);color:#fff;cursor:pointer}
+button.s{background:#e9d9bb;color:var(--ink)}button.g{background:var(--ok)}button.r{background:var(--bad)}
+button.sm{padding:6px 10px;font-size:14px}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+input,select,textarea{font:inherit;width:100%;padding:9px;border:1px solid var(--ln);border-radius:10px;background:#fff;color:var(--ink);margin:3px 0 9px}
+label{font-size:13px;color:var(--mut)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--ln);padding-bottom:env(safe-area-inset-bottom,0)}
+nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:14px 4px}
+nav button.on{color:var(--ac);font-weight:700;border-top:3px solid var(--ac)}
+#m{position:fixed;inset:0;background:#0006;display:none;align-items:flex-end;justify-content:center;z-index:9}
+#m>div{background:var(--bg);width:100%;max-width:520px;max-height:92%;overflow:auto;border-radius:18px 18px 0 0;padding:16px}
+.pos{color:var(--ok)}.neg{color:var(--bad)}.low{border-color:var(--bad)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+</style></head><body>
+<header><div class="logo">JMcakes</div><div class="sub">Controle de estoque · <span id="st">…</span></div></header>
+<main id="v"></main>
+<nav><button data-t="est">📦 Estoque</button><button data-t="rec">🍰 Receitas</button><button data-t="mov">🧾 Movimentos</button></nav>
+<div id="m"></div>
+<script>
+// Cole aqui o endereço do seu Firebase Realtime Database (ex.: https://xxxx-default-rtdb.firebaseio.com). Vazio = salva só neste aparelho.
+const DB_URL="";
+const NODE="estoque_jmcakes";
+let S={ing:[],rec:[],mov:[]},tab='est';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const R$=v=>(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const num=v=>parseFloat(String(v).replace(',','.'))||0;
+const arr=x=>Array.isArray(x)?x.filter(Boolean):Object.values(x||{});
+const N=(v,d=2)=>v.toLocaleString('pt-BR',{maximumFractionDigits:d});
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+const fq=(i,q)=>i.tipo==='g'?(q>=1000?N(q/1000,3)+' kg':N(q,1)+' g'):N(q)+' un';
+const fc=i=>i.tipo==='g'?R$(i.custo*1000)+'/kg':R$(i.custo)+'/un';
+const ing=id=>S.ing.find(x=>x.id===id);
+function setSt(t){$('#st').textContent=t}
+async function load(){
+  try{const c=JSON.parse(localStorage.getItem(NODE)||'null');if(c)S=norm(c)}catch(e){}
+  if(DB_URL){try{setSt('sincronizando…');const r=await fetch(`${DB_URL}/${NODE}.json`);const d=await r.json();if(d)S=norm(d);setSt('na nuvem ☁️')}catch(e){setSt('offline')}}
+  else setSt('neste aparelho');
+  draw();
+}
+const norm=d=>({ing:arr(d.ing),rec:arr(d.rec).map(r=>({...r,itens:arr(r.itens)})),mov:arr(d.mov)});
+async function save(){
+  try{localStorage.setItem(NODE,JSON.stringify(S))}catch(e){}
+  if(DB_URL){try{await fetch(`${DB_URL}/${NODE}.json`,{method:'PUT',body:JSON.stringify(S)});setSt('na nuvem ☁️')}catch(e){setSt('erro ao salvar')}}
+  draw();
+}
+function log(i,tipo,qtd,valor,obs){S.mov.push({id:uid(),t:Date.now(),ing:i.nome,un:i.tipo,tipo,qtd,valor,obs:obs||''})}
+function modal(h){const m=$('#m');m.innerHTML='<div>'+h+'</div>';m.style.display='flex'}
+function close_(){$('#m').style.display='none'}
+$('#m').onclick=e=>{if(e.target.id==='m')close_()};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;draw()});
+
+function draw(){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+  $('#v').innerHTML=tab==='est'?vEst():tab==='rec'?vRec():vMov();
+}
+function vEst(){
+  const tot=S.ing.reduce((a,i)=>a+i.qtd*i.custo,0);
+  let h=`<div class="card"><div class="mut">Valor total em estoque</div><div class="big">${R$(tot)}</div>
+  <div class="btns"><button onclick="fIng()">+ Novo ingrediente</button></div></div>`;
+  if(!S.ing.length)h+='<p class="mut" style="text-align:center">Nenhum ingrediente ainda.</p>';
+  S.ing.slice().sort((a,b)=>a.nome.localeCompare(b.nome)).forEach(i=>{
+    h+=`<div class="card ${i.qtd<=0?'low':''}"><div class="row"><b>${esc(i.nome)}</b><span class="big" style="font-size:18px">${fq(i,i.qtd)}</span></div>
+    <div class="mut">${esc(i.desc)}</div>
+    <div class="row mut"><span>Custo médio: ${fc(i)}</span><span>Valor: ${R$(i.qtd*i.custo)}</span></div>
+    <div class="btns"><button class="g sm" onclick="fMov('${i.id}','entrada')">⬆ Entrada</button><button class="r sm" onclick="fMov('${i.id}','saida')">⬇ Saída</button><button class="s sm" onclick="fIng('${i.id}')">Editar</button></div></div>`;
+  });
+  return h;
+}
+function vMov(){
+  let h='<div class="card"><b>Histórico</b></div>';
+  if(!S.mov.length)h+='<p class="mut" style="text-align:center">Sem movimentos.</p>';
+  S.mov.slice().reverse().slice(0,150).forEach(m=>{
+    const d=new Date(m.t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+    const q=fq({tipo:m.un},m.qtd);
+    h+=`<div class="card"><div class="row"><b>${esc(m.ing)}</b><span class="${m.tipo==='entrada'?'pos':'neg'}">${m.tipo==='entrada'?'+':'−'}${q}</span></div>
+    <div class="row mut"><span>${d} ${esc(m.obs)}</span><span>${R$(m.valor)}</span></div></div>`;
+  });
+  return h;
+}
+function recCusto(r){return r.itens.reduce((a,it)=>{const i=ing(it.ing);return a+(i?i.custo*it.qtd:0)},0)}
+function vRec(){
+  let h=`<div class="card"><div class="btns" style="margin:0"><button onclick="fRec()">+ Nova receita</button></div></div>`;
+  if(!S.rec.length)h+='<p class="mut" style="text-align:center">Nenhuma receita ainda.</p>';
+  S.rec.forEach(r=>{
+    const c=recCusto(r),lucro=r.preco-c;
+    h+=`<div class="card"><div class="row"><b>${esc(r.nome)}</b><span class="mut">${esc(r.sabor)} · forma ${r.forma}</span></div>
+    ${r.itens.map(it=>{const i=ing(it.ing);return i?`<div class="row mut"><span>${esc(i.nome)} — ${fq(i,it.qtd)}</span><span>${R$(i.custo*it.qtd)}</span></div>`:''}).join('')}
+    <div class="row" style="margin-top:6px"><span>Custo: <b>${R$(c)}</b></span><span>Venda: <b>${R$(r.preco)}</b></span></div>
+    <div class="mut">Lucro: <span class="${lucro>=0?'pos':'neg'}">${R$(lucro)}${r.preco?' ('+N(lucro/r.preco*100,0)+'%)':''}</span></div>
+    <div class="btns"><button class="g sm" onclick="produzir('${r.id}')">Dar baixa (produzir)</button><button class="s sm" onclick="fRec('${r.id}')">Editar</button></div></div>`;
+  });
+  return h;
+}
+
+/* ---------- Ingrediente ---------- */
+function fIng(id){
+  const i=id?ing(id):{nome:'',desc:'',tipo:'g',qtd:0,custo:0};
+  modal(`<h3>${id?'Editar':'Novo'} ingrediente</h3>
+  <label>Nome</label><input id="n" value="${esc(i.nome)}">
+  <label>Descrição</label><input id="d" value="${esc(i.desc)}" placeholder="marca, observação…">
+  <label>Controlar por</label><select id="t" ${id?'disabled':''} onchange="lbl()"><option value="g" ${i.tipo==='g'?'selected':''}>Peso (gramas / kg)</option><option value="un" ${i.tipo==='un'?'selected':''}>Unidade</option></select>
+  <label id="lc">Valor</label><input id="c" inputmode="decimal" value="${id?N(i.tipo==='g'?i.custo*1000:i.custo):''}">
+  ${id?'':`<label id="lq">Estoque inicial</label><div class="two"><input id="q" inputmode="decimal" placeholder="0"><select id="u"><option value="g">g</option><option value="kg">kg</option></select></div>`}
+  <div class="btns"><button onclick="sIng('${id||''}')">Salvar</button><button class="s" onclick="close_()">Cancelar</button>${id?`<button class="r" onclick="dIng('${id}')">Excluir</button>`:''}</div>`);
+  lbl();
+}
+function lbl(){const g=$('#t').value==='g';$('#lc').textContent=g?'Valor por kg (R$)':'Valor por unidade (R$)';const u=$('#u');if(u){u.style.display=g?'':'none';if(!g)u.value='g'}}
+function sIng(id){
+  const nome=$('#n').value.trim();if(!nome)return alert('Informe o nome');
+  const tipo=$('#t').value;let c=num($('#c').value);if(tipo==='g')c/=1000;
+  if(id){const i=ing(id);Object.assign(i,{nome,desc:$('#d').value,custo:c})}
+  else{let q=num($('#q').value);if(tipo==='g'&&$('#u').value==='kg')q*=1000;
+    const i={id:uid(),nome,desc:$('#d').value,tipo,qtd:q,custo:c};S.ing.push(i);if(q>0)log(i,'entrada',q,q*c,'estoque inicial')}
+  close_();save();
+}
+function dIng(id){if(confirm('Excluir ingrediente?')){S.ing=S.ing.filter(x=>x.id!==id);close_();save()}}
+
+/* ---------- Entrada / Saída ---------- */
+function fMov(id,tipo){
+  const i=ing(id),g=i.tipo==='g',e=tipo==='entrada';
+  modal(`<h3>${e?'Entrada':'Saída'} · ${esc(i.nome)}</h3>
+  <div class="mut">Estoque atual: ${fq(i,i.qtd)} · custo médio ${fc(i)}</div><br>
+  <label>Quantidade</label><div class="two"><input id="q" inputmode="decimal" oninput="prev('${id}')">${g?'<select id="u" onchange="prev(\''+id+'\')"><option>g</option><option>kg</option></select>':'<input disabled value="un">'}</div>
+  ${e?`<label>Valor total pago (R$)</label><input id="v" inputmode="decimal" oninput="prev('${id}')">
+  <label>Como calcular o novo custo?</label><select id="mo" onchange="prev('${id}')"><option value="med">Média ponderada (recomendado)</option><option value="ult">Usar o preço desta compra</option></select>
+  <div class="card" id="pv">—</div>`:`<label>Motivo (opcional)</label><input id="o" placeholder="uso, perda, vencido…">`}
+  <div class="btns"><button onclick="sMov('${id}','${tipo}')">Confirmar</button><button class="s" onclick="close_()">Cancelar</button></div>`);
+}
+function qBase(i){let q=num($('#q').value);if(i.tipo==='g'&&$('#u').value==='kg')q*=1000;return q}
+function novoCusto(i,q,v,mo){return(mo==='ult'||i.qtd<=0)?v/q:(i.qtd*i.custo+v)/(i.qtd+q)}
+function prev(id){
+  const i=ing(id),q=qBase(i),v=num($('#v').value);if(!q||!v){$('#pv').textContent='—';return}
+  const pu=v/q,nc=novoCusto(i,q,v,$('#mo').value),f=x=>i.tipo==='g'?R$(x*1000)+'/kg':R$(x)+'/un';
+  $('#pv').innerHTML=`Preço desta compra: <b>${f(pu)}</b><br>Custo antes: ${fc(i)}<br>Custo novo: <b>${f(nc)}</b><br>Novo estoque: ${fq(i,i.qtd+q)} = <b>${R$((i.qtd+q)*nc)}</b>`;
+}
+function sMov(id,tipo){
+  const i=ing(id),q=qBase(i);if(q<=0)return alert('Informe a quantidade');
+  if(tipo==='entrada'){
+    const v=num($('#v').value);if(v<=0)return alert('Informe o valor pago');
+    i.custo=novoCusto(i,q,v,$('#mo').value);i.qtd+=q;log(i,'entrada',q,v,'');
+  }else{
+    if(q>i.qtd&&!confirm('Saída maior que o estoque. Zerar o estoque?'))return;
+    const s=Math.min(q,i.qtd);i.qtd-=s;log(i,'saida',s,s*i.custo,$('#o').value);
+  }
+  close_();save();
+}
+
+/* ---------- Receitas ---------- */
+let RI=[];
+function fRec(id){
+  const r=id?S.rec.find(x=>x.id===id):{nome:'',sabor:'',forma:'pequena',itens:[],preco:0};
+  RI=r.itens.map(x=>({...x}));
+  if(!S.ing.length)return alert('Cadastre ingredientes primeiro');
+  modal(`<h3>${id?'Editar':'Nova'} receita</h3>
+  <label>Nome</label><input id="rn" value="${esc(r.nome)}">
+  <div class="two"><div><label>Sabor</label><input id="rs" value="${esc(r.sabor)}"></div>
+  <div><label>Forma</label><select id="rf"><option value="pequena" ${r.forma==='pequena'?'selected':''}>Pequena</option><option value="grande" ${r.forma==='grande'?'selected':''}>Grande</option></select></div></div>
+  <label>Preço de venda (R$)</label><input id="rp" inputmode="decimal" value="${r.preco?N(r.preco):''}">
+  <b>Ingredientes</b><div id="ri"></div>
+  <button class="s sm" onclick="addRI()">+ Ingrediente</button>
+  <div class="card" id="rc"></div>
+  <div class="btns"><button onclick="sRec('${id||''}')">Salvar</button><button class="s" onclick="close_()">Cancelar</button>${id?`<button class="r" onclick="dRec('${id}')">Excluir</button>`:''}</div>`);
+  drawRI();
+}
+function addRI(){RI.push({ing:S.ing[0].id,qtd:0});drawRI()}
+function drawRI(){
+  $('#ri').innerHTML=RI.map((it,k)=>{const i=ing(it.ing)||S.ing[0],g=i.tipo==='g';
+    const val=g&&it.qtd>=1000?it.qtd/1000:it.qtd,un=g&&it.qtd>=1000?'kg':'g';
+    return`<div class="card"><select onchange="chI(${k},this.value)">${S.ing.map(x=>`<option value="${x.id}" ${x.id===i.id?'selected':''}>${esc(x.nome)} (${x.tipo==='g'?'peso':'un'})</option>`).join('')}</select>
+    <div class="two"><input inputmode="decimal" value="${val||''}" placeholder="qtd" oninput="chQ(${k},this.value)" id="rq${k}">${g?`<select id="ru${k}" onchange="chQ(${k},$('#rq${k}').value)"><option ${un==='g'?'selected':''}>g</option><option ${un==='kg'?'selected':''}>kg</option></select>`:'<input disabled value="un">'}</div>
+    <button class="r sm" onclick="RI.splice(${k},1);drawRI()">Remover</button></div>`}).join('');
+  rc();
+}
+function chI(k,v){RI[k].ing=v;RI[k].qtd=0;drawRI()}
+function chQ(k,v){const i=ing(RI[k].ing);let q=num(v);if(i.tipo==='g'&&$('#ru'+k).value==='kg')q*=1000;RI[k].qtd=q;rc()}
+function rc(){const c=RI.reduce((a,it)=>{const i=ing(it.ing);return a+(i?i.custo*it.qtd:0)},0);$('#rc').innerHTML='Custo da receita: <b>'+R$(c)+'</b>'}
+function sRec(id){
+  const nome=$('#rn').value.trim();if(!nome)return alert('Informe o nome');
+  const o={nome,sabor:$('#rs').value,forma:$('#rf').value,preco:num($('#rp').value),itens:RI.filter(x=>x.qtd>0)};
+  if(id)Object.assign(S.rec.find(x=>x.id===id),o);else S.rec.push({id:uid(),...o});
+  close_();save();
+}
+function dRec(id){if(confirm('Excluir receita?')){S.rec=S.rec.filter(x=>x.id!==id);close_();save()}}
+function produzir(id){
+  const r=S.rec.find(x=>x.id===id);
+  const falta=r.itens.filter(it=>{const i=ing(it.ing);return i&&i.qtd<it.qtd}).map(it=>ing(it.ing).nome);
+  if(falta.length&&!confirm('Estoque insuficiente de: '+falta.join(', ')+'. Dar baixa mesmo assim?'))return;
+  if(!confirm('Dar baixa dos ingredientes de "'+r.nome+'"?'))return;
+  r.itens.forEach(it=>{const i=ing(it.ing);if(!i)return;const s=Math.min(it.qtd,i.qtd);i.qtd-=s;log(i,'saida',s,s*i.custo,'receita: '+r.nome)});
+  save();
+}
+load();
+</script></body></html>
