@@ -42,7 +42,10 @@ const arr=x=>Array.isArray(x)?x.filter(Boolean):Object.values(x||{});
 const N=(v,d=2)=>v.toLocaleString('pt-BR',{maximumFractionDigits:d});
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const fq=(i,q)=>i.tipo==='g'?(q>=1000?N(q/1000,3)+' kg':N(q,1)+' g'):N(q)+' un';
-const fc=i=>i.tipo==='g'?R$(i.custo*1000)+'/kg':R$(i.custo)+'/un';
+const Rg=v=>(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL',minimumFractionDigits:2,maximumFractionDigits:5});
+const dec=v=>String(+(v||0).toFixed(6)).replace('.',',');
+const fcx=(t,x)=>t==='g'?Rg(x)+'/g <span class="mut">('+R$(x*1000)+'/kg)</span>':Rg(x)+'/un';
+const fc=i=>fcx(i.tipo,i.custo);
 const ing=id=>S.ing.find(x=>x.id===id);
 function setSt(t){$('#st').textContent=t}
 async function load(){
@@ -124,15 +127,15 @@ function fIng(id){
   <label>Nome</label><input id="n" value="${esc(i.nome)}">
   <label>Descrição</label><input id="d" value="${esc(i.desc)}" placeholder="marca, observação…">
   <label>Controlar por</label><select id="t" ${id?'disabled':''} onchange="lbl()"><option value="g" ${i.tipo==='g'?'selected':''}>Peso (gramas / kg)</option><option value="un" ${i.tipo==='un'?'selected':''}>Unidade</option></select>
-  <label id="lc">Valor</label><input id="c" inputmode="decimal" value="${id?N(i.tipo==='g'?i.custo*1000:i.custo):''}">
+  <label id="lc">Valor</label><div class="two"><input id="c" inputmode="decimal" placeholder="ex.: 0,0039" value="${id?dec(i.custo):''}"><select id="cb"><option value="g">por grama</option><option value="kg">por kg</option></select></div>
   ${id?'':`<label id="lq">Estoque inicial</label><div class="two"><input id="q" inputmode="decimal" placeholder="0"><select id="u"><option value="g">g</option><option value="kg">kg</option></select></div>`}
   <div class="btns"><button onclick="sIng('${id||''}')">Salvar</button><button class="s" onclick="close_()">Cancelar</button>${id?`<button class="r" onclick="dIng('${id}')">Excluir</button>`:''}</div>`);
   lbl();
 }
-function lbl(){const g=$('#t').value==='g';$('#lc').textContent=g?'Valor por kg (R$)':'Valor por unidade (R$)';const u=$('#u');if(u){u.style.display=g?'':'none';if(!g)u.value='g'}}
+function lbl(){const g=$('#t').value==='g';$('#lc').textContent=g?'Valor (R$)':'Valor por unidade (R$)';$('#cb').style.display=g?'':'none';const u=$('#u');if(u){u.style.display=g?'':'none';if(!g)u.value='g'}}
 function sIng(id){
   const nome=$('#n').value.trim();if(!nome)return alert('Informe o nome');
-  const tipo=$('#t').value;let c=num($('#c').value);if(tipo==='g')c/=1000;
+  const tipo=$('#t').value;let c=num($('#c').value);if(tipo==='g'&&$('#cb').value==='kg')c/=1000;
   if(id){const i=ing(id);Object.assign(i,{nome,desc:$('#d').value,custo:c})}
   else{let q=num($('#q').value);if(tipo==='g'&&$('#u').value==='kg')q*=1000;
     const i={id:uid(),nome,desc:$('#d').value,tipo,qtd:q,custo:c};S.ing.push(i);if(q>0)log(i,'entrada',q,q*c,'estoque inicial')}
@@ -155,7 +158,7 @@ function qBase(i){let q=num($('#q').value);if(i.tipo==='g'&&$('#u').value==='kg'
 function novoCusto(i,q,v,mo){return(mo==='ult'||i.qtd<=0)?v/q:(i.qtd*i.custo+v)/(i.qtd+q)}
 function prev(id){
   const i=ing(id),q=qBase(i),v=num($('#v').value);if(!q||!v){$('#pv').textContent='—';return}
-  const pu=v/q,nc=novoCusto(i,q,v,$('#mo').value),f=x=>i.tipo==='g'?R$(x*1000)+'/kg':R$(x)+'/un';
+  const pu=v/q,nc=novoCusto(i,q,v,$('#mo').value),f=x=>fcx(i.tipo,x);
   $('#pv').innerHTML=`Preço desta compra: <b>${f(pu)}</b><br>Custo antes: ${fc(i)}<br>Custo novo: <b>${f(nc)}</b><br>Novo estoque: ${fq(i,i.qtd+q)} = <b>${R$((i.qtd+q)*nc)}</b>`;
 }
 function sMov(id,tipo){
