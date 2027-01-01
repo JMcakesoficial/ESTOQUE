@@ -41,10 +41,11 @@ const num=v=>parseFloat(String(v).replace(',','.'))||0;
 const arr=x=>Array.isArray(x)?x.filter(Boolean):Object.values(x||{});
 const N=(v,d=2)=>v.toLocaleString('pt-BR',{maximumFractionDigits:d});
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
-const fq=(i,q)=>i.tipo==='g'?(q>=1000?N(q/1000,3)+' kg':N(q,1)+' g'):N(q)+' un';
+const BIG={g:'kg',ml:'L'};
+const fq=(i,q)=>i.tipo==='un'?N(q)+' un':(q>=1000?N(q/1000,3)+' '+BIG[i.tipo]:N(q,1)+' '+i.tipo);
 const Rg=v=>(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL',minimumFractionDigits:2,maximumFractionDigits:5});
 const dec=v=>String(+(v||0).toFixed(6)).replace('.',',');
-const fcx=(t,x)=>t==='g'?Rg(x)+'/g <span class="mut">('+R$(x*1000)+'/kg)</span>':Rg(x)+'/un';
+const fcx=(t,x)=>t==='un'?Rg(x)+'/un':Rg(x)+'/'+t+' <span class="mut">('+R$(x*1000)+'/'+BIG[t]+')</span>';
 const fc=i=>fcx(i.tipo,i.custo);
 const ing=id=>S.ing.find(x=>x.id===id);
 function setSt(t){$('#st').textContent=t}
@@ -126,18 +127,20 @@ function fIng(id){
   modal(`<h3>${id?'Editar':'Novo'} ingrediente</h3>
   <label>Nome</label><input id="n" value="${esc(i.nome)}">
   <label>Descrição</label><input id="d" value="${esc(i.desc)}" placeholder="marca, observação…">
-  <label>Controlar por</label><select id="t" ${id?'disabled':''} onchange="lbl()"><option value="g" ${i.tipo==='g'?'selected':''}>Peso (gramas / kg)</option><option value="un" ${i.tipo==='un'?'selected':''}>Unidade</option></select>
-  <label id="lc">Valor</label><div class="two"><input id="c" inputmode="decimal" placeholder="ex.: 0,0039" value="${id?dec(i.custo):''}"><select id="cb"><option value="g">por grama</option><option value="kg">por kg</option></select></div>
-  ${id?'':`<label id="lq">Estoque inicial</label><div class="two"><input id="q" inputmode="decimal" placeholder="0"><select id="u"><option value="g">g</option><option value="kg">kg</option></select></div>`}
+  <label>Controlar por</label><select id="t" ${id?'disabled':''} onchange="lbl()"><option value="g" ${i.tipo==='g'?'selected':''}>Peso (gramas / kg)</option><option value="ml" ${i.tipo==='ml'?'selected':''}>Volume (ml / litros)</option><option value="un" ${i.tipo==='un'?'selected':''}>Unidade</option></select>
+  <label id="lc">Valor</label><div class="two"><input id="c" inputmode="decimal" placeholder="ex.: 0,0039" value="${id?dec(i.custo):''}"><select id="cb"></select></div>
+  ${id?'':`<label id="lq">Estoque inicial</label><div class="two"><input id="q" inputmode="decimal" placeholder="0"><select id="u"></select></div>`}
   <div class="btns"><button onclick="sIng('${id||''}')">Salvar</button><button class="s" onclick="close_()">Cancelar</button>${id?`<button class="r" onclick="dIng('${id}')">Excluir</button>`:''}</div>`);
   lbl();
 }
-function lbl(){const g=$('#t').value==='g';$('#lc').textContent=g?'Valor (R$)':'Valor por unidade (R$)';$('#cb').style.display=g?'':'none';const u=$('#u');if(u){u.style.display=g?'':'none';if(!g)u.value='g'}}
+function lbl(){const t=$('#t').value,un=t==='un';$('#lc').textContent=un?'Valor por unidade (R$)':'Valor (R$)';
+  const cb=$('#cb');cb.style.display=un?'none':'';cb.innerHTML=un?'':`<option value="b">por ${t==='g'?'grama':'ml'}</option><option value="k">por ${t==='g'?'kg':'litro'}</option>`;
+  const u=$('#u');if(u){u.style.display=un?'none':'';u.innerHTML=un?'':`<option value="b">${t}</option><option value="k">${BIG[t]}</option>`}}
 function sIng(id){
   const nome=$('#n').value.trim();if(!nome)return alert('Informe o nome');
-  const tipo=$('#t').value;let c=num($('#c').value);if(tipo==='g'&&$('#cb').value==='kg')c/=1000;
+  const tipo=$('#t').value;let c=num($('#c').value);if(tipo!=='un'&&$('#cb').value==='k')c/=1000;
   if(id){const i=ing(id);Object.assign(i,{nome,desc:$('#d').value,custo:c})}
-  else{let q=num($('#q').value);if(tipo==='g'&&$('#u').value==='kg')q*=1000;
+  else{let q=num($('#q').value);if(tipo!=='un'&&$('#u').value==='k')q*=1000;
     const i={id:uid(),nome,desc:$('#d').value,tipo,qtd:q,custo:c};S.ing.push(i);if(q>0)log(i,'entrada',q,q*c,'estoque inicial')}
   close_();save();
 }
@@ -145,16 +148,16 @@ function dIng(id){if(confirm('Excluir ingrediente?')){S.ing=S.ing.filter(x=>x.id
 
 /* ---------- Entrada / Saída ---------- */
 function fMov(id,tipo){
-  const i=ing(id),g=i.tipo==='g',e=tipo==='entrada';
+  const i=ing(id),g=i.tipo!=='un',e=tipo==='entrada';
   modal(`<h3>${e?'Entrada':'Saída'} · ${esc(i.nome)}</h3>
   <div class="mut">Estoque atual: ${fq(i,i.qtd)} · custo médio ${fc(i)}</div><br>
-  <label>Quantidade</label><div class="two"><input id="q" inputmode="decimal" oninput="prev('${id}')">${g?'<select id="u" onchange="prev(\''+id+'\')"><option>g</option><option>kg</option></select>':'<input disabled value="un">'}</div>
+  <label>Quantidade</label><div class="two"><input id="q" inputmode="decimal" oninput="prev('${id}')">${g?'<select id="u" onchange="prev(\''+id+'\')"><option value="b">'+i.tipo+'</option><option value="k">'+BIG[i.tipo]+'</option></select>':'<input disabled value="un">'}</div>
   ${e?`<label>Valor total pago (R$)</label><input id="v" inputmode="decimal" oninput="prev('${id}')">
   <label>Como calcular o novo custo?</label><select id="mo" onchange="prev('${id}')"><option value="med">Média ponderada (recomendado)</option><option value="ult">Usar o preço desta compra</option></select>
   <div class="card" id="pv">—</div>`:`<label>Motivo (opcional)</label><input id="o" placeholder="uso, perda, vencido…">`}
   <div class="btns"><button onclick="sMov('${id}','${tipo}')">Confirmar</button><button class="s" onclick="close_()">Cancelar</button></div>`);
 }
-function qBase(i){let q=num($('#q').value);if(i.tipo==='g'&&$('#u').value==='kg')q*=1000;return q}
+function qBase(i){let q=num($('#q').value);if(i.tipo!=='un'&&$('#u').value==='k')q*=1000;return q}
 function novoCusto(i,q,v,mo){return(mo==='ult'||i.qtd<=0)?v/q:(i.qtd*i.custo+v)/(i.qtd+q)}
 function prev(id){
   const i=ing(id),q=qBase(i),v=num($('#v').value);if(!q||!v){$('#pv').textContent='—';return}
@@ -192,15 +195,15 @@ function fRec(id){
 }
 function addRI(){RI.push({ing:S.ing[0].id,qtd:0});drawRI()}
 function drawRI(){
-  $('#ri').innerHTML=RI.map((it,k)=>{const i=ing(it.ing)||S.ing[0],g=i.tipo==='g';
-    const val=g&&it.qtd>=1000?it.qtd/1000:it.qtd,un=g&&it.qtd>=1000?'kg':'g';
-    return`<div class="card"><select onchange="chI(${k},this.value)">${S.ing.map(x=>`<option value="${x.id}" ${x.id===i.id?'selected':''}>${esc(x.nome)} (${x.tipo==='g'?'peso':'un'})</option>`).join('')}</select>
-    <div class="two"><input inputmode="decimal" value="${val||''}" placeholder="qtd" oninput="chQ(${k},this.value)" id="rq${k}">${g?`<select id="ru${k}" onchange="chQ(${k},$('#rq${k}').value)"><option ${un==='g'?'selected':''}>g</option><option ${un==='kg'?'selected':''}>kg</option></select>`:'<input disabled value="un">'}</div>
+  $('#ri').innerHTML=RI.map((it,k)=>{const i=ing(it.ing)||S.ing[0],g=i.tipo!=='un';
+    const val=g&&it.qtd>=1000?it.qtd/1000:it.qtd,un=g&&it.qtd>=1000?'k':'b';
+    return`<div class="card"><select onchange="chI(${k},this.value)">${S.ing.map(x=>`<option value="${x.id}" ${x.id===i.id?'selected':''}>${esc(x.nome)} (${({g:'peso',ml:'volume',un:'un'})[x.tipo]})</option>`).join('')}</select>
+    <div class="two"><input inputmode="decimal" value="${val||''}" placeholder="qtd" oninput="chQ(${k},this.value)" id="rq${k}">${g?`<select id="ru${k}" onchange="chQ(${k},$('#rq${k}').value)"><option value="b" ${un==='b'?'selected':''}>${i.tipo}</option><option value="k" ${un==='k'?'selected':''}>${BIG[i.tipo]}</option></select>`:'<input disabled value="un">'}</div>
     <button class="r sm" onclick="RI.splice(${k},1);drawRI()">Remover</button></div>`}).join('');
   rc();
 }
 function chI(k,v){RI[k].ing=v;RI[k].qtd=0;drawRI()}
-function chQ(k,v){const i=ing(RI[k].ing);let q=num(v);if(i.tipo==='g'&&$('#ru'+k).value==='kg')q*=1000;RI[k].qtd=q;rc()}
+function chQ(k,v){const i=ing(RI[k].ing);let q=num(v);if(i.tipo!=='un'&&$('#ru'+k).value==='k')q*=1000;RI[k].qtd=q;rc()}
 function rc(){const c=RI.reduce((a,it)=>{const i=ing(it.ing);return a+(i?i.custo*it.qtd:0)},0);$('#rc').innerHTML='Custo da receita: <b>'+R$(c)+'</b>'}
 function sRec(id){
   const nome=$('#rn').value.trim();if(!nome)return alert('Informe o nome');
