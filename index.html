@@ -124,14 +124,16 @@ function vRec(){
 /* ---------- Ingrediente ---------- */
 function fIng(id){
   const i=id?ing(id):{nome:'',desc:'',tipo:'g',qtd:0,custo:0};
+  const kq=id&&i.tipo!=='un'&&i.qtd>=1000;
   modal(`<h3>${id?'Editar':'Novo'} ingrediente</h3>
   <label>Nome</label><input id="n" value="${esc(i.nome)}">
   <label>Descrição</label><input id="d" value="${esc(i.desc)}" placeholder="marca, observação…">
   <label>Controlar por</label><select id="t" ${id?'disabled':''} onchange="lbl()"><option value="g" ${i.tipo==='g'?'selected':''}>Peso (gramas / kg)</option><option value="ml" ${i.tipo==='ml'?'selected':''}>Volume (ml / litros)</option><option value="un" ${i.tipo==='un'?'selected':''}>Unidade</option></select>
   <label id="lc">Valor</label><div class="two"><input id="c" inputmode="decimal" placeholder="ex.: 0,0039" value="${id?dec(i.custo):''}"><select id="cb"></select></div>
-  ${id?'':`<label id="lq">Estoque inicial</label><div class="two"><input id="q" inputmode="decimal" placeholder="0"><select id="u"></select></div>`}
+  <label id="lq">${id?'Estoque atual':'Estoque inicial'}</label><div class="two"><input id="q" inputmode="decimal" placeholder="0" value="${id?dec(kq?i.qtd/1000:i.qtd):''}"><select id="u"></select></div>
   <div class="btns"><button onclick="sIng('${id||''}')">Salvar</button><button class="s" onclick="close_()">Cancelar</button>${id?`<button class="r" onclick="dIng('${id}')">Excluir</button>`:''}</div>`);
   lbl();
+  if(kq)$('#u').value='k';
 }
 function lbl(){const t=$('#t').value,un=t==='un';$('#lc').textContent=un?'Valor por unidade (R$)':'Valor (R$)';
   const cb=$('#cb');cb.style.display=un?'none':'';cb.innerHTML=un?'':`<option value="b">por ${t==='g'?'grama':'ml'}</option><option value="k">por ${t==='g'?'kg':'litro'}</option>`;
@@ -139,7 +141,9 @@ function lbl(){const t=$('#t').value,un=t==='un';$('#lc').textContent=un?'Valor 
 function sIng(id){
   const nome=$('#n').value.trim();if(!nome)return alert('Informe o nome');
   const tipo=$('#t').value;let c=num($('#c').value);if(tipo!=='un'&&$('#cb').value==='k')c/=1000;
-  if(id){const i=ing(id);Object.assign(i,{nome,desc:$('#d').value,custo:c})}
+  if(id){const i=ing(id);Object.assign(i,{nome,desc:$('#d').value,custo:c});
+    if($('#q').value.trim()!==''){let q=num($('#q').value);if(tipo!=='un'&&$('#u').value==='k')q*=1000;
+      const df=q-i.qtd;if(Math.abs(df)>1e-9){i.qtd=q;log(i,df>0?'entrada':'saida',Math.abs(df),Math.abs(df)*i.custo,'ajuste de estoque')}}}
   else{let q=num($('#q').value);if(tipo!=='un'&&$('#u').value==='k')q*=1000;
     const i={id:uid(),nome,desc:$('#d').value,tipo,qtd:q,custo:c};S.ing.push(i);if(q>0)log(i,'entrada',q,q*c,'estoque inicial')}
   close_();save();
