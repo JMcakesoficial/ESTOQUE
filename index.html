@@ -43,6 +43,12 @@ const N=(v,d=2)=>v.toLocaleString('pt-BR',{maximumFractionDigits:d});
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 const BIG={g:'kg',ml:'L'};
 const fq=(i,q)=>i.tipo==='un'?N(q)+' un':(q>=1000?N(q/1000,3)+' '+BIG[i.tipo]:N(q,1)+' '+i.tipo);
+const baseU=i=>i.tipo==='un'?'un':i.tipo;
+const fac=u=>(u==='kg'||u==='L')?1000:1;
+function unitOpts(i){if(i.tipo==='g')return['g','kg'];if(i.tipo==='ml')return['ml','L'];return i.conv&&i.conv.q>0?['un',...(i.conv.t==='g'?['g','kg']:['ml','L'])]:['un']}
+function toBase(i,u,v){if(u===baseU(i))return v;const s=v*fac(u);return i.tipo==='un'?s/i.conv.q:s}
+function fromBase(i,u,q){if(u===baseU(i))return q;const s=i.tipo==='un'?q*i.conv.q:q;return s/fac(u)}
+function fqu(i,it){const u=it.u;if(u&&u!==baseU(i)&&unitOpts(i).includes(u))return N(fromBase(i,u,it.qtd),3)+' '+u;return fq(i,it.qtd)}
 const Rg=v=>(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL',minimumFractionDigits:2,maximumFractionDigits:5});
 const dec=v=>String(+(v||0).toFixed(6)).replace('.',',');
 const fcx=(t,x)=>t==='un'?Rg(x)+'/un':Rg(x)+'/'+t+' <span class="mut">('+R$(x*1000)+'/'+BIG[t]+')</span>';
@@ -78,7 +84,7 @@ function estList(){
   if(!S.ing.length)return '<p class="mut" style="text-align:center">Nenhum ingrediente ainda.</p>';
   if(!l.length)return '<p class="mut" style="text-align:center">Nenhum ingrediente encontrado.</p>';
   return l.map(i=>`<div class="card ${i.qtd<=0?'low':''}"><div class="row"><b>${esc(i.nome)}</b><span class="big" style="font-size:18px">${fq(i,i.qtd)}</span></div>
-    <div class="mut">${esc(i.desc)}</div>
+    <div class="mut">${esc(i.desc)}${i.conv?` · 1 un = ${N(i.conv.q)} ${i.conv.t}`:''}</div>
     <div class="row mut"><span>Custo médio: ${fc(i)}</span><span>Valor: ${R$(i.qtd*i.custo)}</span></div>
     <div class="btns"><button class="g sm" onclick="fMov('${i.id}','entrada')">⬆ Entrada</button><button class="r sm" onclick="fMov('${i.id}','saida')">⬇ Saída</button><button class="s sm" onclick="fIng('${i.id}')">Editar</button></div></div>`).join('');
 }
@@ -116,18 +122,30 @@ function vMov(){
   return h;
 }
 function recCusto(r){return r.itens.reduce((a,it)=>{const i=ing(it.ing);return a+(i?i.custo*it.qtd:0)},0)}
-function vRec(){
-  let h=`<div class="card"><div class="btns" style="margin:0"><button onclick="fRec()">+ Nova receita</button></div></div>`;
-  if(!S.rec.length)h+='<p class="mut" style="text-align:center">Nenhuma receita ainda.</p>';
-  S.rec.forEach(r=>{
+let RF='',RQ='';
+function recList(){
+  if(!S.rec.length)return '<p class="mut" style="text-align:center">Nenhuma receita ainda.</p>';
+  const q=RQ.trim().toLowerCase();
+  const l=S.rec.filter(r=>(!RF||r.id===RF)&&(!q||(r.nome+' '+(r.sabor||'')).toLowerCase().includes(q))).sort((a,b)=>a.nome.localeCompare(b.nome));
+  if(!l.length)return '<p class="mut" style="text-align:center">Nenhuma receita encontrada.</p>';
+  let h='';
+  l.forEach(r=>{
     const c=recCusto(r),lucro=r.preco-c;
     h+=`<div class="card"><div class="row"><b>${esc(r.nome)}</b><span class="mut">${esc(r.sabor)} · forma ${r.forma}</span></div>
-    ${r.itens.map(it=>{const i=ing(it.ing);return i?`<div class="row mut"><span>${esc(i.nome)} — ${fq(i,it.qtd)}</span><span>${R$(i.custo*it.qtd)}</span></div>`:''}).join('')}
+    ${r.itens.map(it=>{const i=ing(it.ing);return i?`<div class="row mut"><span>${esc(i.nome)} — ${fqu(i,it)}</span><span>${R$(i.custo*it.qtd)}</span></div>`:''}).join('')}
     <div class="row" style="margin-top:6px"><span>Custo: <b>${R$(c)}</b></span><span>Venda: <b>${R$(r.preco)}</b></span></div>
     <div class="mut">Lucro: <span class="${lucro>=0?'pos':'neg'}">${R$(lucro)}${r.preco?' ('+N(lucro/r.preco*100,0)+'%)':''}</span></div>
     <div class="btns"><button class="g sm" onclick="produzir('${r.id}')">Dar baixa (produzir)</button><button class="s sm" onclick="fRec('${r.id}')">Editar</button></div></div>`;
   });
   return h;
+}
+function vRec(){
+  if(RF&&!S.rec.find(r=>r.id===RF))RF='';
+  const opts=S.rec.slice().sort((a,b)=>a.nome.localeCompare(b.nome)).map(r=>`<option value="${r.id}" ${r.id===RF?'selected':''}>${esc(r.nome)} · ${r.forma}</option>`).join('');
+  return `<div class="card"><div class="btns" style="margin:0"><button onclick="fRec()">+ Nova receita</button></div></div>
+  <div class="card"><label>Filtrar bolo</label><select onchange="RF=this.value;draw()"><option value="">Todos os bolos</option>${opts}</select>
+  <input placeholder="🔍 Buscar bolo ou sabor…" value="${esc(RQ)}" oninput="RQ=this.value;$('#rl').innerHTML=recList()" style="margin-bottom:0"></div>
+  <div id="rl">${recList()}</div>`;
 }
 
 /* ---------- Ingrediente ---------- */
@@ -137,24 +155,34 @@ function fIng(id){
   modal(`<h3>${id?'Editar':'Novo'} ingrediente</h3>
   <label>Nome</label><input id="n" value="${esc(i.nome)}">
   <label>Descrição</label><input id="d" value="${esc(i.desc)}" placeholder="marca, observação…">
-  <label>Controlar por</label><select id="t" ${id?'disabled':''} onchange="lbl()"><option value="g" ${i.tipo==='g'?'selected':''}>Peso (gramas / kg)</option><option value="ml" ${i.tipo==='ml'?'selected':''}>Volume (ml / litros)</option><option value="un" ${i.tipo==='un'?'selected':''}>Unidade</option></select>
+  <label>Controlar por</label><select id="t" onchange="tchg()"><option value="g" ${i.tipo==='g'?'selected':''}>Peso (gramas / kg)</option><option value="ml" ${i.tipo==='ml'?'selected':''}>Volume (ml / litros)</option><option value="un" ${i.tipo==='un'?'selected':''}>Unidade</option></select>
   <label id="lc">Valor</label><div class="two"><input id="c" inputmode="decimal" placeholder="ex.: 0,0039" value="${id?dec(i.custo):''}"><select id="cb"></select></div>
   <label id="lq">${id?'Estoque atual':'Estoque inicial'}</label><div class="two"><input id="q" inputmode="decimal" placeholder="0" value="${id?dec(kq?i.qtd/1000:i.qtd):''}"><select id="u"></select></div>
+  <div id="cv"><label>Conteúdo de cada unidade (opcional)</label><div class="two"><input id="cq" inputmode="decimal" placeholder="ex.: 200" value="${i.conv?dec(i.conv.q):''}"><select id="ct"><option value="g" ${i.conv&&i.conv.t==='g'?'selected':''}>g</option><option value="ml" ${i.conv&&i.conv.t==='ml'?'selected':''}>ml</option></select></div><div class="mut" style="margin:-4px 0 10px">Permite usar g ou ml nas receitas. Ex.: 1 un = 200 g.</div></div>
   <div class="btns"><button onclick="sIng('${id||''}')">Salvar</button><button class="s" onclick="close_()">Cancelar</button>${id?`<button class="r" onclick="dIng('${id}')">Excluir</button>`:''}</div>`);
   lbl();
   if(kq)$('#u').value='k';
 }
-function lbl(){const t=$('#t').value,un=t==='un';$('#lc').textContent=un?'Valor por unidade (R$)':'Valor (R$)';
+function tchg(){lbl();$('#c').value='';$('#q').value=''}
+function lbl(){const t=$('#t').value,un=t==='un';const cv=$('#cv');if(cv)cv.style.display=un?'':'none';$('#lc').textContent=un?'Valor por unidade (R$)':'Valor (R$)';
   const cb=$('#cb');cb.style.display=un?'none':'';cb.innerHTML=un?'':`<option value="b">por ${t==='g'?'grama':'ml'}</option><option value="k">por ${t==='g'?'kg':'litro'}</option>`;
   const u=$('#u');if(u){u.style.display=un?'none':'';u.innerHTML=un?'':`<option value="b">${t}</option><option value="k">${BIG[t]}</option>`}}
 function sIng(id){
   const nome=$('#n').value.trim();if(!nome)return alert('Informe o nome');
   const tipo=$('#t').value;let c=num($('#c').value);if(tipo!=='un'&&$('#cb').value==='k')c/=1000;
-  if(id){const i=ing(id);Object.assign(i,{nome,desc:$('#d').value,custo:c});
-    if($('#q').value.trim()!==''){let q=num($('#q').value);if(tipo!=='un'&&$('#u').value==='k')q*=1000;
-      const df=q-i.qtd;if(Math.abs(df)>1e-9){i.qtd=q;log(i,df>0?'entrada':'saida',Math.abs(df),Math.abs(df)*i.custo,'ajuste de estoque')}}}
-  else{let q=num($('#q').value);if(tipo!=='un'&&$('#u').value==='k')q*=1000;
-    const i={id:uid(),nome,desc:$('#d').value,tipo,qtd:q,custo:c};S.ing.push(i);if(q>0)log(i,'entrada',q,q*c,'estoque inicial')}
+  let conv=null;if(tipo==='un'){const cq=num($('#cq').value);if(cq>0)conv={q:cq,t:$('#ct').value}}
+  let q=null;if($('#q').value.trim()!==''){q=num($('#q').value);if(tipo!=='un'&&$('#u').value==='k')q*=1000}
+  if(id){const i=ing(id),d=$('#d').value;
+    if(tipo!==i.tipo){
+      if(q===null||$('#c').value.trim()==='')return alert('Ao trocar o tipo, informe o valor e o estoque atual na nova medida.');
+      if(!confirm('Trocar o tipo muda a medida do estoque e das receitas que usam este ingrediente. Depois revise as receitas. Continuar?'))return;
+      Object.assign(i,{nome,desc:d,tipo,custo:c,conv,qtd:q});if(q>0)log(i,'entrada',q,q*c,'troca de medida');
+    }else{
+      Object.assign(i,{nome,desc:d,custo:c,conv});
+      if(q!==null){const df=q-i.qtd;if(Math.abs(df)>1e-9){i.qtd=q;log(i,df>0?'entrada':'saida',Math.abs(df),Math.abs(df)*i.custo,'ajuste de estoque')}}
+    }
+  }else{
+    q=q||0;const i={id:uid(),nome,desc:$('#d').value,tipo,qtd:q,custo:c,conv};S.ing.push(i);if(q>0)log(i,'entrada',q,q*c,'estoque inicial')}
   close_();save();
 }
 function dIng(id){if(confirm('Excluir ingrediente?')){S.ing=S.ing.filter(x=>x.id!==id);close_();save()}}
@@ -208,15 +236,17 @@ function fRec(id){
 }
 function addRI(){RI.push({ing:S.ing[0].id,qtd:0});drawRI()}
 function drawRI(){
-  $('#ri').innerHTML=RI.map((it,k)=>{const i=ing(it.ing)||S.ing[0],g=i.tipo!=='un';
-    const val=g&&it.qtd>=1000?it.qtd/1000:it.qtd,un=g&&it.qtd>=1000?'k':'b';
+  $('#ri').innerHTML=RI.map((it,k)=>{const i=ing(it.ing)||S.ing[0],op=unitOpts(i);
+    const u=it.u&&op.includes(it.u)?it.u:(i.tipo!=='un'&&it.qtd>=1000?BIG[i.tipo]:baseU(i));
+    const val=fromBase(i,u,it.qtd);
     return`<div class="card"><select onchange="chI(${k},this.value)">${S.ing.map(x=>`<option value="${x.id}" ${x.id===i.id?'selected':''}>${esc(x.nome)} (${({g:'peso',ml:'volume',un:'un'})[x.tipo]})</option>`).join('')}</select>
-    <div class="two"><input inputmode="decimal" value="${val||''}" placeholder="qtd" oninput="chQ(${k},this.value)" id="rq${k}">${g?`<select id="ru${k}" onchange="chQ(${k},$('#rq${k}').value)"><option value="b" ${un==='b'?'selected':''}>${i.tipo}</option><option value="k" ${un==='k'?'selected':''}>${BIG[i.tipo]}</option></select>`:'<input disabled value="un">'}</div>
+    <div class="two"><input inputmode="decimal" value="${val?dec(val):''}" placeholder="qtd" oninput="chQ(${k},this.value)" id="rq${k}"><select id="ru${k}" onchange="chQ(${k},$('#rq${k}').value)">${op.map(x=>`<option ${x===u?'selected':''}>${x}</option>`).join('')}</select></div>
+    ${i.tipo==='un'&&op.length===1?'<div class="mut">Para usar g ou ml aqui, edite o ingrediente e informe o conteúdo de cada unidade.</div>':''}
     <button class="r sm" onclick="RI.splice(${k},1);drawRI()">Remover</button></div>`}).join('');
   rc();
 }
-function chI(k,v){RI[k].ing=v;RI[k].qtd=0;drawRI()}
-function chQ(k,v){const i=ing(RI[k].ing);let q=num(v);if(i.tipo!=='un'&&$('#ru'+k).value==='k')q*=1000;RI[k].qtd=q;rc()}
+function chI(k,v){RI[k].ing=v;RI[k].qtd=0;delete RI[k].u;drawRI()}
+function chQ(k,v){const it=RI[k],i=ing(it.ing),u=$('#ru'+k).value;it.u=u;it.qtd=toBase(i,u,num(v));rc()}
 function rc(){const c=RI.reduce((a,it)=>{const i=ing(it.ing);return a+(i?i.custo*it.qtd:0)},0);$('#rc').innerHTML='Custo da receita: <b>'+R$(c)+'</b>'}
 function sRec(id){
   const nome=$('#rn').value.trim();if(!nome)return alert('Informe o nome');
